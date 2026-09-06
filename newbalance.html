@@ -1,0 +1,424 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Fish Feed Stock Management System</title>
+    <style>
+        body { font-family: Arial, sans-serif; margin: 20px; background-color: #f4f7f6; color: #333; }
+        h2, h3 { color: #2c3e50; }
+        .container { display: flex; gap: 20px; flex-wrap: wrap; }
+        .card { background: white; padding: 20px; border-radius: 8px; box-shadow: 0 2px 5px rgba(0,0,0,0.1); flex: 1; min-width: 280px; }
+        form { display: flex; flex-direction: column; gap: 12px; }
+        input, select, button { padding: 10px; font-size: 14px; border: 1px solid #ccc; border-radius: 4px; }
+        button { background-color: #27ae60; color: white; font-weight: bold; border: none; cursor: pointer; }
+        button:hover { background-color: #219150; }
+        button:disabled { background-color: #bdc3c7; cursor: not-allowed; }
+        .btn-add { background-color: #2980b9; }
+        .btn-add:hover { background-color: #1f618d; }
+        .btn-edit { background-color: #f39c12; color: white; border: none; padding: 6px 12px; border-radius: 4px; cursor: pointer; }
+        .btn-edit:hover { background-color: #d68910; }
+        .btn-delete { background-color: #c0392b; color: white; border: none; padding: 6px 12px; border-radius: 4px; cursor: pointer; margin-left: 4px; }
+        .btn-delete:hover { background-color: #a93226; }
+        .btn-cancel { background-color: #95a5a6; }
+        .btn-cancel:hover { background-color: #7f8c8d; }
+        table { width: 100%; border-collapse: collapse; margin-top: 10px; }
+        th, td { border: 1px solid #ddd; padding: 10px; text-align: left; }
+        th { background-color: #ecf0f1; }
+        .badge-in { color: #27ae60; font-weight: bold; }
+        .badge-out { color: #c0392b; font-weight: bold; }
+        .file-link { color: #2980b9; text-decoration: none; font-weight: bold; }
+        .file-link:hover { text-decoration: underline; }
+        #statusBar { padding: 10px 16px; border-radius: 6px; margin-bottom: 16px; font-size: 14px; font-weight: bold; }
+        .status-ok { background: #d4efdf; color: #196f3d; }
+        .status-loading { background: #fdebd0; color: #9c640c; }
+        .status-error { background: #fadbd8; color: #922b21; }
+    </style>
+</head>
+<body>
+
+    <h2>🐟 Fish Feed Stock Management System</h2>
+    <div id="statusBar" class="status-loading">Connecting to database…</div>
+
+    <div class="container">
+        <!-- Add New Feed Type -->
+        <div class="card">
+            <h3>Add New Fish Feed</h3>
+            <form id="addFeedForm">
+                <label for="newFeedName">Feed Name:</label>
+                <input type="text" id="newFeedName" placeholder="e.g. Growel 3mm, Starter Crumble" required>
+                <button type="submit" class="btn-add">+ Add Feed Category</button>
+            </form>
+        </div>
+
+        <!-- Stock Entry Form -->
+        <div class="card">
+            <h3 id="formTitle">Record Transaction</h3>
+            <form id="stockForm">
+                <input type="hidden" id="editId" value="">
+
+                <label for="feedType">Select Fish Feed:</label>
+                <select id="feedType" required></select>
+
+                <label for="type">Transaction Type:</label>
+                <select id="type" required>
+                    <option value="IN">Stock IN (+)</option>
+                    <option value="OUT">Stock OUT (-)</option>
+                </select>
+
+                <label for="quantity">Quantity (Bags/Kg):</label>
+                <input type="number" id="quantity" min="1" placeholder="e.g. 50" required>
+
+                <label for="notes">Notes / Destination / Supplier:</label>
+                <input type="text" id="notes" placeholder="e.g. Supplier A / Cage 1 Feeding">
+
+                <!-- Upload Delivery Note Input -->
+                <label for="deliveryNote">Attach Delivery Note (PDF/Image):</label>
+                <input type="file" id="deliveryNote" accept="image/*,.pdf">
+
+                <button type="submit" id="submitBtn">Submit Entry</button>
+                <button type="button" id="cancelBtn" class="btn-cancel" style="display:none;" onclick="resetForm()">Cancel Edit</button>
+            </form>
+        </div>
+
+        <!-- Inventory Balance Summary -->
+        <div class="card">
+            <h3>Current Stock Levels</h3>
+            <table>
+                <thead>
+                    <tr>
+                        <th>Fish Feed Type</th>
+                        <th>Current Balance</th>
+                    </tr>
+                </thead>
+                <tbody id="inventoryTable"></tbody>
+            </table>
+        </div>
+    </div>
+
+    <!-- Transaction History -->
+    <div class="card" style="margin-top: 20px;">
+        <h3>Transaction History Log</h3>
+        <table>
+            <thead>
+                <tr>
+                    <th>Date & Time</th>
+                    <th>Feed Type</th>
+                    <th>Type</th>
+                    <th>Quantity</th>
+                    <th>Notes</th>
+                    <th>Delivery Note</th>
+                    <th>Action</th>
+                </tr>
+            </thead>
+            <tbody id="logTable"></tbody>
+        </table>
+    </div>
+
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/12.18.0/firebase-app.js";
+        import { getAnalytics } from "https://www.gstatic.com/firebasejs/12.18.0/firebase-analytics.js";
+        import {
+            getAuth, signInAnonymously, onAuthStateChanged
+        } from "https://www.gstatic.com/firebasejs/12.18.0/firebase-auth.js";
+        import {
+            getFirestore, doc, getDoc, setDoc, updateDoc, deleteDoc, arrayUnion,
+            collection, addDoc, query, orderBy, onSnapshot, serverTimestamp
+        } from "https://www.gstatic.com/firebasejs/12.18.0/firebase-firestore.js";
+
+        // --- Cloudinary config ---
+        const CLOUDINARY_CLOUD_NAME = "gmzmichk";
+        const CLOUDINARY_UPLOAD_PRESET = "ml_default";
+
+        const firebaseConfig = {
+            apiKey: "AIzaSyAyv8CQUvmsG43duv5VAyJonFK8jam9HIk",
+            authDomain: "newconsole-95af3.firebaseapp.com",
+            databaseURL: "https://newconsole-95af3-default-rtdb.firebaseio.com",
+            projectId: "newconsole-95af3",
+            storageBucket: "newconsole-95af3.firebasestorage.app",
+            messagingSenderId: "18551676942",
+            appId: "1:18551676942:web:70458c060559ec80c3dc5f",
+            measurementId: "G-6T4WZ5CKKC"
+        };
+
+        const app = initializeApp(firebaseConfig);
+        const analytics = getAnalytics(app);
+        const auth = getAuth(app);
+        const db = getFirestore(app);
+
+        async function uploadToCloudinary(file) {
+            const formData = new FormData();
+            formData.append("file", file);
+            formData.append("upload_preset", CLOUDINARY_UPLOAD_PRESET);
+
+            const response = await fetch(
+                `https://api.cloudinary.com/v1_1/${CLOUDINARY_CLOUD_NAME}/auto/upload`,
+                { method: "POST", body: formData }
+            );
+
+            if (!response.ok) {
+                const errBody = await response.json().catch(() => ({}));
+                throw new Error(errBody.error?.message || "Cloudinary upload failed");
+            }
+
+            const data = await response.json();
+            return data.secure_url;
+        }
+
+        const CONFIG_DOC = doc(db, "meta", "config");
+        const TRANSACTIONS_COL = collection(db, "transactions");
+
+        let feedTypes = [];
+        let allLogs = []; // ascending (oldest-first), mirrors Firestore
+
+        const statusBar = document.getElementById("statusBar");
+        function setStatus(text, kind) {
+            statusBar.textContent = text;
+            statusBar.className = "status-" + kind;
+        }
+
+        // ---------- Auth ----------
+        signInAnonymously(auth).catch((err) => {
+            console.error("Auth failed:", err);
+            setStatus("Could not connect (auth failed): " + err.message, "error");
+        });
+
+        onAuthStateChanged(auth, (user) => {
+            if (user) {
+                setStatus("Connected — data syncs automatically", "ok");
+                startListeners();
+            }
+        });
+
+        let listenersStarted = false;
+        function startListeners() {
+            if (listenersStarted) return;
+            listenersStarted = true;
+
+            // ---------- Feed types (single config doc) ----------
+            onSnapshot(CONFIG_DOC, async (snap) => {
+                if (snap.exists() && snap.data().feedTypes) {
+                    feedTypes = snap.data().feedTypes;
+                } else {
+                    // First run ever: seed with defaults
+                    feedTypes = ["Nutra Mash", "Great Lakes Mash", "Growel 2mm"];
+                    await setDoc(CONFIG_DOC, { feedTypes }, { merge: true });
+                }
+                updateDropdown();
+                renderInventory();
+            }, (err) => {
+                console.error(err);
+                setStatus("Error loading feed types: " + err.message, "error");
+            });
+
+            // ---------- Transactions ----------
+            const q = query(TRANSACTIONS_COL, orderBy("timestamp", "asc"));
+            onSnapshot(q, (snap) => {
+                allLogs = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+                renderInventory();
+                renderLogs();
+            }, (err) => {
+                console.error(err);
+                setStatus("Error loading transactions: " + err.message, "error");
+            });
+        }
+
+        // ---------- Derived state ----------
+        function computeInventory(logs, excludeId) {
+            const inv = {};
+            feedTypes.forEach((f) => { inv[f] = 0; });
+            logs.forEach((log) => {
+                if (log.id === excludeId) return;
+                if (!(log.feedType in inv)) inv[log.feedType] = 0;
+                inv[log.feedType] += log.type === "IN" ? log.quantity : -log.quantity;
+            });
+            return inv;
+        }
+
+        function formatDate(log) {
+            if (log.timestamp && log.timestamp.toDate) {
+                return log.timestamp.toDate().toLocaleString() + (log.edited ? " (Edited)" : "");
+            }
+            return "Just now" + (log.edited ? " (Edited)" : "");
+        }
+
+        // ---------- Rendering ----------
+        function updateDropdown() {
+            const dropdown = document.getElementById("feedType");
+            const previousValue = dropdown.value;
+            dropdown.innerHTML = "";
+            feedTypes.forEach((feed) => {
+                const option = document.createElement("option");
+                option.value = feed;
+                option.textContent = feed;
+                dropdown.appendChild(option);
+            });
+            if (feedTypes.includes(previousValue)) dropdown.value = previousValue;
+        }
+
+        function renderInventory() {
+            const inv = computeInventory(allLogs);
+            const tableBody = document.getElementById("inventoryTable");
+            tableBody.innerHTML = "";
+            for (const [feed, qty] of Object.entries(inv)) {
+                const row = `<tr>
+                    <td><strong>${feed}</strong></td>
+                    <td>${qty} units</td>
+                </tr>`;
+                tableBody.innerHTML += row;
+            }
+        }
+
+        function renderLogs() {
+            const logBody = document.getElementById("logTable");
+            logBody.innerHTML = "";
+            allLogs.slice().reverse().forEach((log) => {
+                const badge = log.type === "IN" ? "badge-in" : "badge-out";
+                const fileCell = log.fileURL
+                    ? `<a href="${log.fileURL}" target="_blank" class="file-link">📄 ${log.fileName}</a>`
+                    : "None";
+
+                const row = `<tr>
+                    <td>${formatDate(log)}</td>
+                    <td>${log.feedType}</td>
+                    <td class="${badge}">${log.type}</td>
+                    <td>${log.quantity}</td>
+                    <td>${log.notes}</td>
+                    <td>${fileCell}</td>
+                    <td>
+                        <button class="btn-edit" onclick="editEntry('${log.id}')">Edit</button>
+                        <button class="btn-delete" onclick="deleteEntry('${log.id}')">Delete</button>
+                    </td>
+                </tr>`;
+                logBody.innerHTML += row;
+            });
+        }
+
+        // ---------- Edit / reset ----------
+        function editEntry(id) {
+            const log = allLogs.find((l) => l.id === id);
+            if (!log) return;
+            document.getElementById("editId").value = id;
+            document.getElementById("feedType").value = log.feedType;
+            document.getElementById("type").value = log.type;
+            document.getElementById("quantity").value = log.quantity;
+            document.getElementById("notes").value = log.notes === "-" ? "" : log.notes;
+
+            document.getElementById("formTitle").innerText = "Edit Transaction";
+            document.getElementById("submitBtn").innerText = "Update Entry";
+            document.getElementById("cancelBtn").style.display = "block";
+
+            window.scrollTo({ top: 0, behavior: "smooth" });
+        }
+
+        function resetForm() {
+            document.getElementById("editId").value = "";
+            document.getElementById("stockForm").reset();
+            document.getElementById("formTitle").innerText = "Record Transaction";
+            document.getElementById("submitBtn").innerText = "Submit Entry";
+            document.getElementById("cancelBtn").style.display = "none";
+        }
+
+        async function deleteEntry(id) {
+            const log = allLogs.find((l) => l.id === id);
+            if (!log) return;
+            const confirmed = confirm(
+                `Delete this entry?\n\n${log.feedType}\n${log.type} ${log.quantity}\n\nThis cannot be undone.`
+            );
+            if (!confirmed) return;
+
+            try {
+                await deleteDoc(doc(db, "transactions", id));
+                if (document.getElementById("editId").value === id) {
+                    resetForm();
+                }
+            } catch (err) {
+                console.error(err);
+                alert("Could not delete entry: " + err.message);
+            }
+        }
+
+        // Expose functions referenced by inline onclick handlers (required for ES modules)
+        window.editEntry = editEntry;
+        window.resetForm = resetForm;
+        window.deleteEntry = deleteEntry;
+
+        // ---------- Add feed type ----------
+        document.getElementById("addFeedForm").addEventListener("submit", async function (e) {
+            e.preventDefault();
+            const newFeedInput = document.getElementById("newFeedName");
+            const newFeed = newFeedInput.value.trim();
+
+            if (!newFeed) return;
+            if (feedTypes.includes(newFeed)) {
+                alert("This feed type already exists!");
+                return;
+            }
+            try {
+                await updateDoc(CONFIG_DOC, { feedTypes: arrayUnion(newFeed) });
+                newFeedInput.value = "";
+            } catch (err) {
+                console.error(err);
+                alert("Could not add feed type: " + err.message);
+            }
+        });
+
+        // ---------- Submit transaction ----------
+        document.getElementById("stockForm").addEventListener("submit", async function (e) {
+            e.preventDefault();
+
+            const submitBtn = document.getElementById("submitBtn");
+            const editId = document.getElementById("editId").value || null;
+            const feedType = document.getElementById("feedType").value;
+            const type = document.getElementById("type").value;
+            const quantity = parseInt(document.getElementById("quantity").value);
+            const notes = document.getElementById("notes").value || "-";
+            const fileInput = document.getElementById("deliveryNote");
+            const file = fileInput.files[0];
+
+            // Check stock sufficiency, excluding the entry being edited (if any)
+            const inv = computeInventory(allLogs, editId);
+            if (type === "OUT" && (inv[feedType] || 0) < quantity) {
+                alert(`Warning: Insufficient stock for ${feedType}. Current stock: ${inv[feedType] || 0}`);
+                return;
+            }
+
+            submitBtn.disabled = true;
+            submitBtn.textContent = "Saving…";
+
+            try {
+                let fileName = null;
+                let fileURL = null;
+
+                if (file) {
+                    fileURL = await uploadToCloudinary(file);
+                    fileName = file.name;
+                } else if (editId) {
+                    const existing = allLogs.find((l) => l.id === editId);
+                    fileName = existing ? existing.fileName || null : null;
+                    fileURL = existing ? existing.fileURL || null : null;
+                }
+
+                if (editId) {
+                    await updateDoc(doc(db, "transactions", editId), {
+                        feedType, type, quantity, notes, fileName, fileURL, edited: true
+                    });
+                } else {
+                    await addDoc(TRANSACTIONS_COL, {
+                        feedType, type, quantity, notes, fileName, fileURL,
+                        timestamp: serverTimestamp(), edited: false
+                    });
+                }
+
+                resetForm();
+            } catch (err) {
+                console.error(err);
+                alert("Could not save entry: " + err.message);
+            } finally {
+                submitBtn.disabled = false;
+                submitBtn.textContent = editId ? "Update Entry" : "Submit Entry";
+            }
+        });
+    </script>
+</body>
+</html>
