@@ -29,6 +29,10 @@
         .badge-out { color: #c0392b; font-weight: bold; }
         .file-link { color: #2980b9; text-decoration: none; font-weight: bold; }
         .file-link:hover { text-decoration: underline; }
+        .feed-manage-row { display: flex; justify-content: space-between; align-items: center; padding: 6px 0; border-bottom: 1px solid #eee; font-size: 14px; }
+        .feed-manage-row:last-child { border-bottom: none; }
+        .btn-remove-small { background-color: #c0392b; color: white; border: none; padding: 4px 10px; border-radius: 4px; cursor: pointer; font-size: 12px; }
+        .btn-remove-small:hover { background-color: #a93226; }
         #statusBar { padding: 10px 16px; border-radius: 6px; margin-bottom: 16px; font-size: 14px; font-weight: bold; }
         .status-ok { background: #d4efdf; color: #196f3d; }
         .status-loading { background: #fdebd0; color: #9c640c; }
@@ -49,6 +53,9 @@
                 <input type="text" id="newFeedName" placeholder="e.g. Growel 3mm, Starter Crumble" required>
                 <button type="submit" class="btn-add">+ Add Feed Category</button>
             </form>
+
+            <h3 style="margin-top: 20px;">Manage Feed Types</h3>
+            <div id="feedTypeManager"></div>
         </div>
 
         <!-- Stock Entry Form -->
@@ -122,7 +129,7 @@
             getAuth, signInAnonymously, onAuthStateChanged
         } from "https://www.gstatic.com/firebasejs/12.18.0/firebase-auth.js";
         import {
-            getFirestore, doc, getDoc, setDoc, updateDoc, deleteDoc, arrayUnion,
+            getFirestore, doc, getDoc, setDoc, updateDoc, deleteDoc, arrayUnion, arrayRemove,
             collection, addDoc, query, orderBy, onSnapshot, serverTimestamp
         } from "https://www.gstatic.com/firebasejs/12.18.0/firebase-firestore.js";
 
@@ -169,6 +176,7 @@
         const TRANSACTIONS_COL = collection(db, "transactions");
 
         let feedTypes = [];
+        let removedFeedTypes = [];
         let allLogs = []; // ascending (oldest-first), mirrors Firestore
 
         const statusBar = document.getElementById("statusBar");
@@ -199,13 +207,16 @@
             onSnapshot(CONFIG_DOC, async (snap) => {
                 if (snap.exists() && snap.data().feedTypes) {
                     feedTypes = snap.data().feedTypes;
+                    removedFeedTypes = snap.data().removedFeedTypes || [];
                 } else {
                     // First run ever: seed with defaults
                     feedTypes = ["Nutra Mash", "Great Lakes Mash", "Growel 2mm"];
+                    removedFeedTypes = [];
                     await setDoc(CONFIG_DOC, { feedTypes }, { merge: true });
                 }
                 updateDropdown();
                 renderInventory();
+                renderFeedTypeManager();
             }, (err) => {
                 console.error(err);
                 setStatus("Error loading feed types: " + err.message, "error");
@@ -215,8 +226,10 @@
             const q = query(TRANSACTIONS_COL, orderBy("timestamp", "asc"));
             onSnapshot(q, (snap) => {
                 allLogs = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+                updateDropdown();
                 renderInventory();
                 renderLogs();
+                renderFeedTypeManager();
             }, (err) => {
                 console.error(err);
                 setStatus("Error loading transactions: " + err.message, "error");
@@ -224,6 +237,16 @@
         }
 
         // ---------- Derived state ----------
+        function getAllFeedNames() {
+            // Union of the saved feed-types list AND any feed name that appears
+            // in the transaction history, minus anything explicitly removed —
+            // so nothing can go "missing" from the dropdown, but you can still
+            // drop a wrongly-entered name from the picker.
+            const fromLogs = allLogs.map((l) => l.feedType).filter(Boolean);
+            const union = Array.from(new Set([...feedTypes, ...fromLogs]));
+            return union.filter((f) => !removedFeedTypes.includes(f)).sort();
+        }
+
         function computeInventory(logs, excludeId) {
             const inv = {};
             feedTypes.forEach((f) => { inv[f] = 0; });
@@ -246,14 +269,15 @@
         function updateDropdown() {
             const dropdown = document.getElementById("feedType");
             const previousValue = dropdown.value;
+            const allNames = getAllFeedNames();
             dropdown.innerHTML = "";
-            feedTypes.forEach((feed) => {
+            allNames.forEach((feed) => {
                 const option = document.createElement("option");
                 option.value = feed;
                 option.textContent = feed;
                 dropdown.appendChild(option);
             });
-            if (feedTypes.includes(previousValue)) dropdown.value = previousValue;
+            if (allNames.includes(previousValue)) dropdown.value = previousValue;
         }
 
         function renderInventory() {
@@ -293,6 +317,42 @@
                 logBody.innerHTML += row;
             });
         }
+
+        function renderFeedTypeManager() {
+            const container = document.getElementById("feedTypeManager");
+            if (!container) return;
+            const names = getAllFeedNames();
+            if (names.length === 0) {
+                container.innerHTML = `<p style="color:#888; font-size:13px;">No feed types yet.</p>`;
+                return;
+            }
+            container.innerHTML = names.map((name) => `
+                <div class="feed-manage-row">
+                    <span>${name}</span>
+                    <button class="btn-remove-small" onclick="removeFeedType('${name.replace(/'/g, "\\'")}')">Remove</button>
+                </div>
+            `).join("");
+        }
+
+        async function removeFeedType(name) {
+            const hasHistory = allLogs.some((l) => l.feedType === name);
+            const message = hasHistory
+                ? `Remove "${name}" from the picker?\n\nIt has past transactions — those stay in your Transaction History and its balance will still show in Current Stock Levels. It just won't be selectable for new entries.`
+                : `Remove "${name}" from the picker? This can't be undone from here (you'd need to add it again manually).`;
+            if (!confirm(message)) return;
+
+            try {
+                await updateDoc(CONFIG_DOC, {
+                    feedTypes: arrayRemove(name),
+                    removedFeedTypes: arrayUnion(name)
+                });
+            } catch (err) {
+                console.error(err);
+                alert("Could not remove feed type: " + err.message);
+            }
+        }
+
+        window.removeFeedType = removeFeedType;
 
         // ---------- Edit / reset ----------
         function editEntry(id) {
