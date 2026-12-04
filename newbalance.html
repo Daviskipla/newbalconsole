@@ -33,16 +33,45 @@
         .feed-manage-row:last-child { border-bottom: none; }
         .btn-remove-small { background-color: #c0392b; color: white; border: none; padding: 4px 10px; border-radius: 4px; cursor: pointer; font-size: 12px; }
         .btn-remove-small:hover { background-color: #a93226; }
+        .tab-bar { display: flex; gap: 6px; margin-bottom: 16px; border-bottom: 2px solid #dfe6e9; }
+        .tab-btn { background: transparent; color: #636e72; border: none; border-radius: 6px 6px 0 0; padding: 10px 18px; font-size: 15px; font-weight: bold; cursor: pointer; margin-bottom: -2px; border-bottom: 3px solid transparent; }
+        .tab-btn:hover { background: #ecf0f1; }
+        .tab-btn.active { color: #27ae60; border-bottom-color: #27ae60; background: white; }
+        .tab-panel { display: none; }
+        .tab-panel.active { display: block; }
+        .store-total { text-align: center; padding: 30px 10px; }
+        .store-total .big { font-size: 64px; font-weight: bold; color: #27ae60; line-height: 1; }
+        .store-total .label { font-size: 16px; color: #636e72; margin-top: 8px; }
+        .neg { color: #c0392b; font-weight: bold; }
         #statusBar { padding: 10px 16px; border-radius: 6px; margin-bottom: 16px; font-size: 14px; font-weight: bold; }
         .status-ok { background: #d4efdf; color: #196f3d; }
         .status-loading { background: #fdebd0; color: #9c640c; }
         .status-error { background: #fadbd8; color: #922b21; }
+        .low { background: #fdecea; } .warn { color: #e67e22; font-weight: bold; }
+        #alertBar { display: none; background: #fadbd8; color: #922b21; padding: 10px 16px; border-radius: 6px; margin-bottom: 16px; font-weight: bold; font-size: 14px; }
+        #lockScreen { position: fixed; inset: 0; background: #f4f7f6; z-index: 99; display: flex; align-items: center; justify-content: center; }
+        .filters { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
+        .filters input, .filters select { padding: 8px; }
     </style>
 </head>
 <body>
 
     <h2>🐟 Fish Feed Stock Management System</h2>
     <div id="statusBar" class="status-loading">Connecting to database…</div>
+
+    <div id="lockScreen"><div class="card" style="max-width:340px;flex:none"><h3>🐟 Fish Feed Stock</h3><div id="lockBody">Connecting…</div></div></div>
+    <div id="userBar" style="margin-bottom:10px;font-size:14px"></div>
+    <div id="alertBar"></div>
+
+    <div class="tab-bar">
+        <button type="button" class="tab-btn active" data-tab="tab-stock">📋 Stock Management</button>
+        <button type="button" class="tab-btn" data-tab="tab-store">🏬 Store Total</button>
+        <button type="button" class="tab-btn" data-tab="tab-usage">📈 Usage Report</button>
+        <button type="button" class="tab-btn" data-tab="tab-users">👤 Users</button>
+    </div>
+
+    <!-- ===== TAB 1: existing stock management ===== -->
+    <div id="tab-stock" class="tab-panel active">
 
     <div class="container">
         <!-- Add New Feed Type -->
@@ -73,6 +102,10 @@
                     <option value="OUT">Stock OUT (-)</option>
                 </select>
 
+                <label for="entryDate">Date & Time of Transaction:</label>
+                <input type="datetime-local" id="entryDate" required>
+                <small style="color:#636e72; margin-top:-8px;">Missed an entry? Pick the earlier date it happened.</small>
+
                 <label for="quantity">Quantity (Bags/Kg):</label>
                 <input type="number" id="quantity" min="1" placeholder="e.g. 50" required>
 
@@ -88,6 +121,19 @@
             </form>
         </div>
 
+        <div class="card">
+            <h3>Stock Count Correction</h3>
+            <form id="countForm">
+                <label for="countFeed">Feed:</label>
+                <select id="countFeed" required></select>
+                <label for="countQty">Actual bags on the shelf:</label>
+                <input type="number" id="countQty" min="0" required>
+                <small id="countPreview" style="color:#636e72"></small>
+                <input type="text" id="countReason" placeholder="Reason e.g. damaged bags, miscount">
+                <button type="submit">Apply Correction</button>
+            </form>
+        </div>
+
         <!-- Inventory Balance Summary -->
         <div class="card">
             <h3>Current Stock Levels</h3>
@@ -96,6 +142,8 @@
                     <tr>
                         <th>Fish Feed Type</th>
                         <th>Current Balance</th>
+                        <th>Min Level</th>
+                        <th>Days Left</th>
                     </tr>
                 </thead>
                 <tbody id="inventoryTable"></tbody>
@@ -106,7 +154,16 @@
     <!-- Transaction History -->
     <div class="card" style="margin-top: 20px;">
         <h3>Transaction History Log</h3>
-        <table>
+        <div class="filters">
+            <input id="lfSearch" placeholder="🔍 Search…">
+            <select id="lfFeed"></select>
+            <select id="lfType"><option value="">All types</option><option value="IN">IN</option><option value="OUT">OUT</option><option value="ADJ">Adjustments</option></select>
+            <input type="date" id="lfFrom" title="From"><input type="date" id="lfTo" title="To">
+            <button type="button" class="btn-cancel" id="lfClear">Clear</button>
+            <button type="button" id="lfExport">⬇ Export CSV</button>
+        </div>
+        <p id="lfCount" style="font-size:13px;color:#636e72"></p>
+        <div style="overflow-x:auto"><table>
             <thead>
                 <tr>
                     <th>Date & Time</th>
@@ -114,13 +171,64 @@
                     <th>Type</th>
                     <th>Quantity</th>
                     <th>Notes</th>
+                    <th>By</th>
                     <th>Delivery Note</th>
                     <th>Action</th>
                 </tr>
             </thead>
             <tbody id="logTable"></tbody>
-        </table>
+        </table></div>
+        <button type="button" id="showMore" class="btn-add" style="display:none;margin-top:10px">Show more</button>
     </div>
+
+    </div><!-- /tab-stock -->
+
+    <!-- ===== TAB 2: total bags in store ===== -->
+    <div id="tab-store" class="tab-panel">
+        <div class="card store-total">
+            <div class="big" id="storeTotal">0</div>
+            <div class="label">Total bags currently in the store</div>
+        </div>
+        <div class="card" style="margin-top: 20px;">
+            <h3>Breakdown by Feed Type</h3>
+            <table>
+                <thead>
+                    <tr>
+                        <th>Fish Feed Type</th>
+                        <th>Bags in Store</th>
+                        <th>Days Left</th>
+                    </tr>
+                </thead>
+                <tbody id="storeTable"></tbody>
+            </table>
+        </div>
+    </div>
+
+    <div id="tab-usage" class="tab-panel"><div class="card">
+        <h3>Feed Usage Report</h3>
+        <div class="filters">
+            <select id="usPeriod"><option value="day">Daily</option><option value="week">Weekly</option><option value="month">Monthly</option></select>
+            <input type="date" id="usFrom"><input type="date" id="usTo">
+            <button type="button" id="usExport">⬇ Export CSV</button>
+        </div>
+        <p id="usSummary" style="font-size:14px"></p>
+        <div style="overflow-x:auto"><table><thead id="usHead"></thead><tbody id="usBody"></tbody></table></div>
+    </div></div>
+
+    <div id="tab-users" class="tab-panel"><div class="container">
+        <div class="card"><h3>Users</h3><div id="userList"></div></div>
+        <div class="card"><h3>Add User</h3>
+            <form onsubmit="event.preventDefault();addUser()">
+                <input id="nuName" placeholder="Name" required>
+                <input id="nuPin" type="password" inputmode="numeric" placeholder="PIN (4–8 digits)" required>
+                <button class="btn-add">+ Add User</button>
+            </form></div>
+        <div class="card"><h3>Change My PIN</h3>
+            <form onsubmit="event.preventDefault();changePin()">
+                <input id="cpPin" type="password" inputmode="numeric" placeholder="New PIN (4–8 digits)" required>
+                <button>Update PIN</button>
+            </form></div>
+    </div></div>
 
     <script type="module">
         import { initializeApp } from "https://www.gstatic.com/firebasejs/12.18.0/firebase-app.js";
@@ -130,7 +238,7 @@
         } from "https://www.gstatic.com/firebasejs/12.18.0/firebase-auth.js";
         import {
             getFirestore, doc, getDoc, setDoc, updateDoc, deleteDoc, arrayUnion, arrayRemove,
-            collection, addDoc, query, orderBy, onSnapshot, serverTimestamp
+            collection, addDoc, query, orderBy, onSnapshot, serverTimestamp, Timestamp, deleteField
         } from "https://www.gstatic.com/firebasejs/12.18.0/firebase-firestore.js";
 
         // --- Cloudinary config ---
@@ -208,15 +316,16 @@
                 if (snap.exists() && snap.data().feedTypes) {
                     feedTypes = snap.data().feedTypes;
                     removedFeedTypes = snap.data().removedFeedTypes || [];
+                    minLevels = snap.data().minLevels || {};
+                    users = snap.data().users || [];
                 } else {
                     // First run ever: seed with defaults
                     feedTypes = ["Nutra Mash", "Great Lakes Mash", "Growel 2mm"];
                     removedFeedTypes = [];
                     await setDoc(CONFIG_DOC, { feedTypes }, { merge: true });
                 }
-                updateDropdown();
-                renderInventory();
-                renderFeedTypeManager();
+                configLoaded = true;
+                renderAll();
             }, (err) => {
                 console.error(err);
                 setStatus("Error loading feed types: " + err.message, "error");
@@ -226,10 +335,7 @@
             const q = query(TRANSACTIONS_COL, orderBy("timestamp", "asc"));
             onSnapshot(q, (snap) => {
                 allLogs = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-                updateDropdown();
-                renderInventory();
-                renderLogs();
-                renderFeedTypeManager();
+                renderAll();
             }, (err) => {
                 console.error(err);
                 setStatus("Error loading transactions: " + err.message, "error");
@@ -259,63 +365,139 @@
         }
 
         function formatDate(log) {
+            const tags = (log.adjustment ? " (Adjustment)" : "") + (log.backdated ? " (Added late)" : "") + (log.edited ? " (Edited)" : "");
             if (log.timestamp && log.timestamp.toDate) {
-                return log.timestamp.toDate().toLocaleString() + (log.edited ? " (Edited)" : "");
+                return log.timestamp.toDate().toLocaleString() + tags;
             }
-            return "Just now" + (log.edited ? " (Edited)" : "");
+            return "Just now" + tags;
         }
 
+        // ---------- Date picker helpers ----------
+        let dateTouched = false;
+        function toLocalInput(d) {
+            const pad = (n) => String(n).padStart(2, "0");
+            return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+        }
+        function setDateNow() {
+            const input = document.getElementById("entryDate");
+            const now = new Date();
+            input.max = toLocalInput(now);
+            input.value = toLocalInput(now);
+            dateTouched = false;
+        }
+        document.getElementById("entryDate").addEventListener("input", () => { dateTouched = true; });
+        setDateNow();
+
         // ---------- Rendering ----------
+        const $ = (id) => document.getElementById(id);
+        const DAY = 864e5;
+        let minLevels = {}, users = [], me = null, configLoaded = false, logLimit = 50;
+        const logTime = (l) => (l.timestamp && l.timestamp.toDate ? l.timestamp.toDate().getTime() : Date.now());
+
+        function fillSel(id, names, all) {
+            const sel = $(id); if (!sel) return;
+            const prev = sel.value;
+            sel.innerHTML = (all ? '<option value="">All feeds</option>' : "") + names.map((n) => `<option value="${n}">${n}</option>`).join("");
+            if (names.includes(prev) || (all && prev === "")) sel.value = prev;
+        }
         function updateDropdown() {
-            const dropdown = document.getElementById("feedType");
-            const previousValue = dropdown.value;
-            const allNames = getAllFeedNames();
-            dropdown.innerHTML = "";
-            allNames.forEach((feed) => {
-                const option = document.createElement("option");
-                option.value = feed;
-                option.textContent = feed;
-                dropdown.appendChild(option);
+            const n = getAllFeedNames();
+            ["feedType", "countFeed"].forEach((i) => fillSel(i, n));
+            fillSel("lfFeed", n, true);
+        }
+        function renderAll() {
+            updateDropdown(); renderInventory(); renderLogs(); renderFeedTypeManager();
+            renderUsage(); renderUsers(); renderLock();
+        }
+
+        // Average daily OUT per feed over the last 30 days (adjustments excluded)
+        function dailyUsage() {
+            const now = Date.now(), u = {};
+            const first = allLogs.length ? Math.min(...allLogs.map(logTime)) : now;
+            const days = Math.min(30, Math.max(1, Math.ceil((now - first) / DAY)));
+            allLogs.forEach((l) => {
+                if (l.type === "OUT" && !l.adjustment && logTime(l) >= now - 30 * DAY)
+                    u[l.feedType] = (u[l.feedType] || 0) + l.quantity / days;
             });
-            if (allNames.includes(previousValue)) dropdown.value = previousValue;
+            return u;
+        }
+        function daysLeft(bal, rate) {
+            if (bal <= 0) return { t: "Out of stock", c: "neg" };
+            if (!rate) return { t: "No recent usage", c: "" };
+            const d = Math.floor(bal / rate);
+            return { t: `~${d} day${d === 1 ? "" : "s"}`, c: d <= 7 ? "warn" : "" };
         }
 
         function renderInventory() {
-            const inv = computeInventory(allLogs);
-            const tableBody = document.getElementById("inventoryTable");
-            tableBody.innerHTML = "";
-            for (const [feed, qty] of Object.entries(inv)) {
-                const row = `<tr>
-                    <td><strong>${feed}</strong></td>
-                    <td>${qty} units</td>
-                </tr>`;
-                tableBody.innerHTML += row;
-            }
+            const inv = computeInventory(allLogs), use = dailyUsage(), low = [];
+            $("inventoryTable").innerHTML = Object.entries(inv).map(([f, q]) => {
+                const m = minLevels[f], isLow = m != null && q <= m;
+                if (isLow || q <= 0) low.push(`${f} (${q} left${m != null ? ", min " + m : ""})`);
+                const d = daysLeft(q, use[f]);
+                return `<tr class="${isLow ? "low" : ""}"><td><strong>${f}</strong></td><td class="${isLow ? "neg" : ""}">${q} units${isLow ? " ⚠️" : ""}</td><td>${m ?? "-"}</td><td class="${d.c}">${d.t}</td></tr>`;
+            }).join("");
+            const bar = $("alertBar");
+            bar.style.display = low.length ? "block" : "none";
+            bar.textContent = low.length ? "⚠️ Low stock: " + low.join(" • ") : "";
+            renderStoreTotal();
+        }
+
+        function renderStoreTotal() {
+            const inv = computeInventory(allLogs), use = dailyUsage();
+            let total = 0;
+            const rows = Object.entries(inv).map(([feed, qty]) => {
+                total += qty;
+                const d = daysLeft(qty, use[feed]);
+                return `<tr><td><strong>${feed}</strong></td><td class="${qty < 0 ? "neg" : ""}">${qty}</td><td class="${d.c}">${d.t}</td></tr>`;
+            });
+            $("storeTotal").textContent = total;
+            $("storeTable").innerHTML = rows.length ? rows.join("") : `<tr><td colspan="3" style="color:#888;">No stock recorded yet.</td></tr>`;
+        }
+
+        // ---------- Tabs ----------
+        document.querySelectorAll(".tab-btn").forEach((btn) => {
+            btn.addEventListener("click", () => {
+                document.querySelectorAll(".tab-btn").forEach((b) => b.classList.remove("active"));
+                document.querySelectorAll(".tab-panel").forEach((p) => p.classList.remove("active"));
+                btn.classList.add("active");
+                document.getElementById(btn.dataset.tab).classList.add("active");
+            });
+        });
+
+        function filteredLogs() {
+            const q = $("lfSearch").value.toLowerCase(), f = $("lfFeed").value, t = $("lfType").value;
+            const from = $("lfFrom").value ? new Date($("lfFrom").value + "T00:00").getTime() : 0;
+            const to = $("lfTo").value ? new Date($("lfTo").value + "T23:59:59").getTime() : Infinity;
+            return allLogs.slice().reverse().filter((l) => {
+                const tm = logTime(l);
+                if (f && l.feedType !== f) return false;
+                if (t === "ADJ" ? !l.adjustment : t && l.type !== t) return false;
+                if (tm < from || tm > to) return false;
+                return !q || [l.feedType, l.notes, l.by, l.fileName].join(" ").toLowerCase().includes(q);
+            });
         }
 
         function renderLogs() {
-            const logBody = document.getElementById("logTable");
-            logBody.innerHTML = "";
-            allLogs.slice().reverse().forEach((log) => {
+            const list = filteredLogs();
+            $("logTable").innerHTML = list.slice(0, logLimit).map((log) => {
                 const badge = log.type === "IN" ? "badge-in" : "badge-out";
-                const fileCell = log.fileURL
-                    ? `<a href="${log.fileURL}" target="_blank" class="file-link">📄 ${log.fileName}</a>`
-                    : "None";
-
-                const row = `<tr>
+                const fileCell = log.fileURL ? `<a href="${log.fileURL}" target="_blank" class="file-link">📄 ${log.fileName}</a>` : "None";
+                return `<tr>
                     <td>${formatDate(log)}</td>
                     <td>${log.feedType}</td>
                     <td class="${badge}">${log.type}</td>
                     <td>${log.quantity}</td>
                     <td>${log.notes}</td>
+                    <td>${log.by || "-"}</td>
                     <td>${fileCell}</td>
                     <td>
                         <button class="btn-edit" onclick="editEntry('${log.id}')">Edit</button>
                         <button class="btn-delete" onclick="deleteEntry('${log.id}')">Delete</button>
                     </td>
                 </tr>`;
-                logBody.innerHTML += row;
-            });
+            }).join("");
+            $("lfCount").textContent = `Showing ${Math.min(logLimit, list.length)} of ${list.length} entries (${allLogs.length} total)`;
+            $("showMore").style.display = list.length > logLimit ? "block" : "none";
         }
 
         function renderFeedTypeManager() {
@@ -329,7 +511,8 @@
             container.innerHTML = names.map((name) => `
                 <div class="feed-manage-row">
                     <span>${name}</span>
-                    <button class="btn-remove-small" onclick="removeFeedType('${name.replace(/'/g, "\\'")}')">Remove</button>
+                    <span><input type="number" min="0" title="Minimum level (alert)" placeholder="min" style="width:70px;padding:4px" value="${minLevels[name] ?? ""}" onchange="setMin('${name.replace(/'/g, "\\'")}', this.value)">
+                    <button class="btn-remove-small" onclick="removeFeedType('${name.replace(/'/g, "\\'")}')">Remove</button></span>
                 </div>
             `).join("");
         }
@@ -363,6 +546,11 @@
             document.getElementById("type").value = log.type;
             document.getElementById("quantity").value = log.quantity;
             document.getElementById("notes").value = log.notes === "-" ? "" : log.notes;
+            if (log.timestamp && log.timestamp.toDate) {
+                document.getElementById("entryDate").max = toLocalInput(new Date());
+                document.getElementById("entryDate").value = toLocalInput(log.timestamp.toDate());
+            }
+            dateTouched = false;
 
             document.getElementById("formTitle").innerText = "Edit Transaction";
             document.getElementById("submitBtn").innerText = "Update Entry";
@@ -374,6 +562,7 @@
         function resetForm() {
             document.getElementById("editId").value = "";
             document.getElementById("stockForm").reset();
+            setDateNow();
             document.getElementById("formTitle").innerText = "Record Transaction";
             document.getElementById("submitBtn").innerText = "Submit Entry";
             document.getElementById("cancelBtn").style.display = "none";
@@ -396,6 +585,187 @@
                 console.error(err);
                 alert("Could not delete entry: " + err.message);
             }
+        }
+
+
+        // ================= New features =================
+        // ---- Minimum stock level ----
+        window.setMin = async (name, v) => {
+            try {
+                await setDoc(CONFIG_DOC, { minLevels: { [name]: v === "" ? deleteField() : Number(v) } }, { merge: true });
+            } catch (err) { alert("Could not save minimum level: " + err.message); }
+        };
+
+        // ---- Filters / paging / CSV ----
+        function csvDownload(name, rows) {
+            const c = rows.map((r) => r.map((v) => `"${String(v ?? "").replace(/"/g, '""')}"`).join(",")).join("\r\n");
+            const a = document.createElement("a");
+            a.href = URL.createObjectURL(new Blob(["\ufeff" + c], { type: "text/csv" }));
+            a.download = name; a.click();
+            setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+        }
+        ["lfSearch", "lfFeed", "lfType", "lfFrom", "lfTo"].forEach((id) =>
+            $(id).addEventListener("input", () => { logLimit = 50; renderLogs(); }));
+        $("lfClear").addEventListener("click", () => {
+            ["lfSearch", "lfFeed", "lfType", "lfFrom", "lfTo"].forEach((id) => { $(id).value = ""; });
+            logLimit = 50; renderLogs();
+        });
+        $("showMore").addEventListener("click", () => { logLimit += 50; renderLogs(); });
+        $("lfExport").addEventListener("click", () => {
+            const rows = [["Date", "Feed", "Type", "Quantity", "Notes", "Recorded By", "Adjustment", "Delivery Note"]];
+            filteredLogs().forEach((l) => rows.push([new Date(logTime(l)).toLocaleString(), l.feedType, l.type, l.quantity, l.notes, l.by || "", l.adjustment ? "Yes" : "", l.fileURL || ""]));
+            csvDownload(`stock-log-${toLocalInput(new Date()).slice(0, 10)}.csv`, rows);
+        });
+
+        // ---- Usage report ----
+        const pad2 = (n) => String(n).padStart(2, "0");
+        function periodKey(d, p) {
+            if (p === "month") return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}`;
+            if (p === "week") { d = new Date(d); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); }
+            return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+        }
+        function usageData() {
+            const p = $("usPeriod").value;
+            const from = $("usFrom").value ? new Date($("usFrom").value + "T00:00").getTime() : 0;
+            const to = $("usTo").value ? new Date($("usTo").value + "T23:59:59").getTime() : Infinity;
+            const m = {}, feeds = new Set();
+            allLogs.forEach((l) => {
+                if (l.type !== "OUT" || l.adjustment) return;
+                const t = logTime(l); if (t < from || t > to) return;
+                const k = periodKey(new Date(t), p), r = (m[k] = m[k] || {});
+                feeds.add(l.feedType); r[l.feedType] = (r[l.feedType] || 0) + l.quantity;
+            });
+            return { p, m, feeds: [...feeds].sort(), keys: Object.keys(m).sort().reverse() };
+        }
+        const usLabel = (k, p) => (p === "week" ? "Week of " : "") + k;
+        function renderUsage() {
+            const { p, m, feeds, keys } = usageData();
+            const tot = {}; let all = 0;
+            keys.forEach((k) => feeds.forEach((f) => { const v = m[k][f] || 0; tot[f] = (tot[f] || 0) + v; all += v; }));
+            $("usHead").innerHTML = `<tr><th>${p === "day" ? "Day" : p === "week" ? "Week" : "Month"}</th>${feeds.map((f) => `<th>${f}</th>`).join("")}<th>Total</th></tr>`;
+            $("usBody").innerHTML = keys.length
+                ? keys.map((k) => `<tr><td>${usLabel(k, p)}</td>${feeds.map((f) => `<td>${m[k][f] || 0}</td>`).join("")}<td><strong>${feeds.reduce((a, f) => a + (m[k][f] || 0), 0)}</strong></td></tr>`).join("")
+                  + `<tr style="background:#ecf0f1"><td><strong>Total</strong></td>${feeds.map((f) => `<td><strong>${tot[f]}</strong></td>`).join("")}<td><strong>${all}</strong></td></tr>`
+                : `<tr><td style="color:#888">No usage in this date range.</td></tr>`;
+            const top = feeds.slice().sort((a, b) => tot[b] - tot[a])[0];
+            $("usSummary").textContent = keys.length ? `Total used: ${all} bags${top ? ` · Most used: ${top} (${tot[top]})` : ""} · Stock corrections are not counted as usage.` : "";
+        }
+        ["usPeriod", "usFrom", "usTo"].forEach((id) => $(id).addEventListener("input", renderUsage));
+        $("usExport").addEventListener("click", () => {
+            const { p, m, feeds, keys } = usageData();
+            csvDownload("usage-report.csv", [["Period", ...feeds, "Total"], ...keys.map((k) => [usLabel(k, p), ...feeds.map((f) => m[k][f] || 0), feeds.reduce((a, f) => a + (m[k][f] || 0), 0)])]);
+        });
+        { const t = new Date(); $("usTo").value = toLocalInput(t).slice(0, 10); $("usFrom").value = toLocalInput(new Date(t - 30 * DAY)).slice(0, 10); }
+
+        // ---- Stock count correction ----
+        function countPreview() {
+            const f = $("countFeed").value, q = $("countQty").value;
+            const bal = computeInventory(allLogs)[f] || 0;
+            $("countPreview").textContent = q === "" ? `System balance: ${bal}` : `System balance: ${bal} → difference: ${Number(q) - bal >= 0 ? "+" : ""}${Number(q) - bal}`;
+        }
+        ["countFeed", "countQty"].forEach((id) => $(id).addEventListener("input", countPreview));
+        $("countForm").addEventListener("submit", async (e) => {
+            e.preventDefault();
+            const f = $("countFeed").value, counted = parseInt($("countQty").value);
+            const bal = computeInventory(allLogs)[f] || 0, diff = counted - bal;
+            if (!diff) { alert("The count matches the system — nothing to correct."); return; }
+            if (!confirm(`${f}: system says ${bal}, you counted ${counted}.\n\nRecord a ${diff > 0 ? "+" : ""}${diff} adjustment?`)) return;
+            const reason = $("countReason").value.trim();
+            try {
+                await addDoc(TRANSACTIONS_COL, {
+                    feedType: f, type: diff > 0 ? "IN" : "OUT", quantity: Math.abs(diff),
+                    notes: `Stock count: system ${bal}, counted ${counted}${reason ? " — " + reason : ""}`,
+                    fileName: null, fileURL: null, timestamp: serverTimestamp(),
+                    edited: false, adjustment: true, by: me
+                });
+                $("countForm").reset(); countPreview();
+            } catch (err) { alert("Could not save correction: " + err.message); }
+        });
+
+        // ---- Users & PIN lock ----
+        let lockKey = null, fails = 0, lockUntil = 0;
+        async function hashPin(name, pin) {
+            const str = "ff:" + name.toLowerCase() + ":" + pin;
+            if (window.crypto && crypto.subtle) {
+                const b = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(str));
+                return [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, "0")).join("");
+            }
+            let h = 5381; for (const c of str) h = ((h << 5) + h + c.charCodeAt(0)) >>> 0;
+            return "x" + h;
+        }
+        const savedUser = () => { try { return localStorage.getItem("ffUser") || sessionStorage.getItem("ffUser"); } catch (e) { return null; } };
+        const forgetUser = () => { try { localStorage.removeItem("ffUser"); sessionStorage.removeItem("ffUser"); } catch (e) {} };
+        const validPin = (p) => /^\d{4,8}$/.test(p);
+
+        function renderLock() {
+            if (!configLoaded) return;
+            if (!me) { const s = savedUser(); if (s && users.some((u) => u.name === s)) me = s; }
+            if (me && !users.some((u) => u.name === me)) me = null;
+            $("userBar").innerHTML = me ? `👤 Signed in as <strong>${me}</strong> · <a href="#" id="logoutLink">Log out</a>` : "";
+            const lg = $("logoutLink");
+            if (lg) lg.onclick = (e) => { e.preventDefault(); me = null; forgetUser(); renderLock(); };
+            const key = me ? "in:" + me : "out:" + users.map((u) => u.name).join("|");
+            if (key === lockKey) return;
+            lockKey = key;
+            $("lockScreen").style.display = me ? "none" : "flex";
+            if (me) return;
+            $("lockBody").innerHTML = users.length
+                ? `<form onsubmit="event.preventDefault();doLogin()">
+                    <select id="lkName">${users.map((u) => `<option>${u.name}</option>`).join("")}</select>
+                    <input id="lkPin" type="password" inputmode="numeric" placeholder="PIN" required>
+                    <label style="font-size:13px"><input type="checkbox" id="lkStay"> Stay signed in on this device</label>
+                    <button>Unlock</button><div id="lkMsg" class="neg"></div></form>`
+                : `<form onsubmit="event.preventDefault();doSetup()">
+                    <p style="font-size:13px;margin:0">First-time setup: create the first user.</p>
+                    <input id="suName" placeholder="Your name" required>
+                    <input id="suPin" type="password" inputmode="numeric" placeholder="PIN (4–8 digits)" required>
+                    <button>Create &amp; Unlock</button><div id="lkMsg" class="neg"></div></form>`;
+        }
+        window.doLogin = async () => {
+            const n = $("lkName").value, pin = $("lkPin").value;
+            if (Date.now() < lockUntil) { $("lkMsg").textContent = "Too many attempts. Wait 30 seconds."; return; }
+            const u = users.find((x) => x.name === n);
+            if (u && u.pinHash === await hashPin(n, pin)) {
+                fails = 0; me = n;
+                try { ($("lkStay").checked ? localStorage : sessionStorage).setItem("ffUser", me); } catch (e) {}
+                lockKey = null; renderAll();
+            } else {
+                if (++fails >= 5) { lockUntil = Date.now() + 30000; fails = 0; }
+                $("lkMsg").textContent = "Wrong PIN.";
+            }
+        };
+        window.doSetup = async () => {
+            const n = $("suName").value.trim(), pin = $("suPin").value;
+            if (!n || !validPin(pin)) { $("lkMsg").textContent = "Enter a name and a 4–8 digit PIN."; return; }
+            try {
+                await setDoc(CONFIG_DOC, { users: [{ name: n, pinHash: await hashPin(n, pin) }] }, { merge: true });
+                me = n; try { sessionStorage.setItem("ffUser", me); } catch (e) {}
+                lockKey = null; renderAll();
+            } catch (err) { $("lkMsg").textContent = "Could not save: " + err.message; }
+        };
+        window.addUser = async () => {
+            const n = $("nuName").value.trim(), pin = $("nuPin").value;
+            if (!n || !validPin(pin)) return alert("Enter a name and a 4–8 digit PIN.");
+            if (users.some((u) => u.name.toLowerCase() === n.toLowerCase())) return alert("That user already exists.");
+            try {
+                await setDoc(CONFIG_DOC, { users: [...users, { name: n, pinHash: await hashPin(n, pin) }] }, { merge: true });
+                $("nuName").value = ""; $("nuPin").value = "";
+            } catch (err) { alert("Could not add user: " + err.message); }
+        };
+        window.removeUser = async (n) => {
+            if (users.length < 2 || n === me) return alert("You can't remove yourself or the last user.");
+            if (!confirm(`Remove user "${n}"?`)) return;
+            await setDoc(CONFIG_DOC, { users: users.filter((u) => u.name !== n) }, { merge: true });
+        };
+        window.changePin = async () => {
+            const pin = $("cpPin").value;
+            if (!validPin(pin)) return alert("PIN must be 4–8 digits.");
+            const h = await hashPin(me, pin);
+            await setDoc(CONFIG_DOC, { users: users.map((u) => u.name === me ? { ...u, pinHash: h } : u) }, { merge: true });
+            $("cpPin").value = ""; alert("PIN updated.");
+        };
+        function renderUsers() {
+            $("userList").innerHTML = users.map((u) => `<div class="feed-manage-row"><span>${u.name}${u.name === me ? " (you)" : ""}</span>${u.name === me ? "" : `<button class="btn-remove-small" onclick="removeUser('${u.name.replace(/'/g, "\\'")}')">Remove</button>`}</div>`).join("") || "<p style='color:#888'>No users yet.</p>";
         }
 
         // Expose functions referenced by inline onclick handlers (required for ES modules)
@@ -436,10 +806,23 @@
             const fileInput = document.getElementById("deliveryNote");
             const file = fileInput.files[0];
 
-            // Check stock sufficiency, excluding the entry being edited (if any)
-            const inv = computeInventory(allLogs, editId);
+            const chosenDate = new Date(document.getElementById("entryDate").value);
+            if (isNaN(chosenDate.getTime())) {
+                alert("Please pick a valid date and time.");
+                return;
+            }
+            if (chosenDate.getTime() > Date.now() + 60000) {
+                alert("The date can't be in the future.");
+                return;
+            }
+
+            // Check stock sufficiency AS OF the chosen date, excluding the entry being edited (if any)
+            const logsUpToDate = allLogs.filter((l) =>
+                !(l.timestamp && l.timestamp.toDate) || l.timestamp.toDate() <= chosenDate
+            );
+            const inv = computeInventory(logsUpToDate, editId);
             if (type === "OUT" && (inv[feedType] || 0) < quantity) {
-                alert(`Warning: Insufficient stock for ${feedType}. Current stock: ${inv[feedType] || 0}`);
+                alert(`Warning: Insufficient stock for ${feedType} on ${chosenDate.toLocaleString()}. Stock at that time: ${inv[feedType] || 0}`);
                 return;
             }
 
@@ -459,14 +842,22 @@
                     fileURL = existing ? existing.fileURL || null : null;
                 }
 
+                // Entered more than 5 minutes after it supposedly happened = late entry
+                const isBackdated = Date.now() - chosenDate.getTime() > 5 * 60 * 1000;
+
                 if (editId) {
-                    await updateDoc(doc(db, "transactions", editId), {
-                        feedType, type, quantity, notes, fileName, fileURL, edited: true
-                    });
+                    const update = { feedType, type, quantity, notes, fileName, fileURL, edited: true, editedBy: me };
+                    if (dateTouched) {
+                        update.timestamp = Timestamp.fromDate(chosenDate);
+                        update.backdated = isBackdated;
+                    }
+                    await updateDoc(doc(db, "transactions", editId), update);
                 } else {
                     await addDoc(TRANSACTIONS_COL, {
                         feedType, type, quantity, notes, fileName, fileURL,
-                        timestamp: serverTimestamp(), edited: false
+                        timestamp: dateTouched ? Timestamp.fromDate(chosenDate) : serverTimestamp(),
+                        backdated: dateTouched && isBackdated, by: me,
+                        edited: false
                     });
                 }
 
