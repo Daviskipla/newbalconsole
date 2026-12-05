@@ -66,6 +66,7 @@
     <div class="tab-bar">
         <button type="button" class="tab-btn active" data-tab="tab-stock">📋 Stock Management</button>
         <button type="button" class="tab-btn" data-tab="tab-store">🏬 Store Total</button>
+        <button type="button" class="tab-btn" data-tab="tab-received">📥 Feeds Received</button>
         <button type="button" class="tab-btn" data-tab="tab-usage">📈 Usage Report</button>
         <button type="button" class="tab-btn" data-tab="tab-users">👤 Users</button>
     </div>
@@ -213,6 +214,21 @@
         </div>
         <p id="usSummary" style="font-size:14px"></p>
         <div style="overflow-x:auto"><table><thead id="usHead"></thead><tbody id="usBody"></tbody></table></div>
+    </div></div>
+
+    <div id="tab-received" class="tab-panel"><div class="card">
+        <h3>Feeds Received</h3>
+        <div class="filters">
+            <select id="rcFeed"></select>
+            <input type="date" id="rcFrom" title="From"><input type="date" id="rcTo" title="To">
+            <button type="button" class="btn-cancel" id="rcClear">Clear</button>
+            <button type="button" id="rcExport">⬇ Export CSV</button>
+        </div>
+        <p id="rcSummary" style="font-size:14px"></p>
+        <div style="overflow-x:auto"><table>
+            <thead><tr><th>Date Received</th><th>Feed</th><th>Quantity</th><th>Notes</th><th>By</th><th>Delivery Note</th></tr></thead>
+            <tbody id="rcBody"></tbody>
+        </table></div>
     </div></div>
 
     <div id="tab-users" class="tab-panel"><div class="container">
@@ -403,11 +419,11 @@
         function updateDropdown() {
             const n = getAllFeedNames();
             ["feedType", "countFeed"].forEach((i) => fillSel(i, n));
-            fillSel("lfFeed", n, true);
+            fillSel("lfFeed", n, true); fillSel("rcFeed", n, true);
         }
         function renderAll() {
             updateDropdown(); renderInventory(); renderLogs(); renderFeedTypeManager();
-            renderUsage(); renderUsers(); renderLock();
+            renderUsage(); renderReceived(); renderUsers(); renderLock();
         }
 
         // Average daily OUT per feed over the last 30 days (adjustments excluded)
@@ -656,6 +672,32 @@
             csvDownload("usage-report.csv", [["Period", ...feeds, "Total"], ...keys.map((k) => [usLabel(k, p), ...feeds.map((f) => m[k][f] || 0), feeds.reduce((a, f) => a + (m[k][f] || 0), 0)])]);
         });
         { const t = new Date(); $("usTo").value = toLocalInput(t).slice(0, 10); $("usFrom").value = toLocalInput(new Date(t - 30 * DAY)).slice(0, 10); }
+
+        // ---- Feeds received ----
+        function receivedList() {
+            const f = $("rcFeed").value;
+            const from = $("rcFrom").value ? new Date($("rcFrom").value + "T00:00").getTime() : 0;
+            const to = $("rcTo").value ? new Date($("rcTo").value + "T23:59:59").getTime() : Infinity;
+            return allLogs.filter((l) => l.type === "IN" && !l.adjustment && (!f || l.feedType === f) && logTime(l) >= from && logTime(l) <= to)
+                .sort((a, b) => logTime(b) - logTime(a));
+        }
+        function renderReceived() {
+            const list = receivedList(), tot = {}; let all = 0;
+            list.forEach((l) => { tot[l.feedType] = (tot[l.feedType] || 0) + l.quantity; all += l.quantity; });
+            $("rcBody").innerHTML = list.length ? list.map((l) => `<tr>
+                <td>${formatDate(l)}</td><td>${l.feedType}</td><td class="badge-in">+${l.quantity}</td>
+                <td>${l.notes}</td><td>${l.by || "-"}</td>
+                <td>${l.fileURL ? `<a href="${l.fileURL}" target="_blank" class="file-link">📄 ${l.fileName}</a>` : "None"}</td></tr>`).join("")
+                : `<tr><td colspan="6" style="color:#888">No feeds received in this selection.</td></tr>`;
+            $("rcSummary").innerHTML = list.length
+                ? `<strong>Total received: ${all} bags</strong> in ${list.length} deliveries<br>` + Object.entries(tot).map(([f, q]) => `${f}: <strong>${q}</strong>`).join(" · ")
+                  + `<br><small style="color:#636e72">Stock count corrections are not included.</small>` : "";
+        }
+        ["rcFeed", "rcFrom", "rcTo"].forEach((id) => $(id).addEventListener("input", renderReceived));
+        $("rcClear").addEventListener("click", () => { ["rcFeed", "rcFrom", "rcTo"].forEach((id) => { $(id).value = ""; }); renderReceived(); });
+        $("rcExport").addEventListener("click", () => csvDownload("feeds-received.csv",
+            [["Date", "Feed", "Quantity", "Notes", "Recorded By", "Delivery Note"],
+             ...receivedList().map((l) => [new Date(logTime(l)).toLocaleString(), l.feedType, l.quantity, l.notes, l.by || "", l.fileURL || ""])]));
 
         // ---- Stock count correction ----
         function countPreview() {
